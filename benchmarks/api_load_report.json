@@ -1,0 +1,14 @@
+{
+  "url": "http://localhost:8000/api/v1/markets",
+  "requests": 200,
+  "concurrency": 10,
+  "success": 120,
+  "errors": 80,
+  "error_rate_pct": 40.0,
+  "elapsed_seconds": 1.329,
+  "rps": 150.49,
+  "latency_p50_ms": 37.671,
+  "latency_p95_ms": 91.04,
+  "latency_p99_ms": 532.201,
+  "timestamp_utc": "2026-12-18T10:56:46.213492+00:00"
+}

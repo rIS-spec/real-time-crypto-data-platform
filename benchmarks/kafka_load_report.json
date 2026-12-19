@@ -1,0 +1,18 @@
+{
+  "run_tag": "e941ebca",
+  "mode": "live_kafka",
+  "topic": "crypto-events",
+  "events_requested": 10000,
+  "events_sent": 10000,
+  "events_failed": 0,
+  "elapsed_seconds": 4.542,
+  "throughput_events_per_sec": 2201.89,
+  "timestamp_utc": "2026-12-18T10:56:23.617110+00:00",
+  "e2e_latency": {
+    "rows_with_processed_at": 423,
+    "p50_ms": 82.469,
+    "p95_ms": 104.404,
+    "p99_ms": 107.875,
+    "max_ms": 141.166
+  }
+}

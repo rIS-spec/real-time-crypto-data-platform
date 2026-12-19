@@ -1,0 +1,23 @@
+version: 2
+
+sources:
+  - name: raw
+    tables:
+      - name: crypto_events
+
+models:
+  - name: stg_crypto_events
+    description: "Cleaned and validated Silver-layer cryptocurrency observations."
+    columns:
+      - name: event_id
+        tests:
+          - not_null
+          - unique
+      - name: coin_id
+        tests:
+          - not_null
+          - accepted_values:
+              values: ["bitcoin", "ethereum", "solana", "ripple", "dogecoin"]
+      - name: price_usd
+        tests:
+          - not_null

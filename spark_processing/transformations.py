@@ -1,204 +1,104 @@
-# PURPOSE: PySpark batch transformations on crypto price data
-# Reads crypto_events from PostgreSQL, applies filter, groupBy, aggregations, window functions (rank, lag, row_number). Saves results to crypto_aggregations table.
-# Example use: "Find average price per coin, rank coins by price, calculate price change from previous row"
+"""PySpark batch transformations on crypto price data using env-based JDBC config."""
 
-
+import logging
 
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
 from pyspark.sql.window import Window
+
 from api_service.config import get_settings
-import logging
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-settings = get_settings()
 
-
-
-# Execution Order:
-#     Start Spark
-#     Load data
-#     Filter
-#     Aggregate
-#     Categorize
-#     Save
-#     Stop Spark
-
-
-# Start Spark
-# Analogy: turning the car key before driving
-# Without this — nothing works
 def create_spark_session() -> SparkSession:
-    spark = SparkSession.builder \
-        .appName("CryptoTransformations") \
-        .master("local[*]") \
-        .config("spark.jars", "spark_processing/postgresql-42.7.3.jar") \
+    spark = (
+        SparkSession.builder
+        .appName("CryptoTransformations")
+        .master("local[*]")
+        .config("spark.jars", "spark_processing/postgresql-42.7.3.jar")
         .getOrCreate()
+    )
     logger.info("SparkSession created successfully")
     return spark
 
 
-
-# Load data
-# Read from PostgreSQL
-# SQL equivalent: SELECT * FROM crypto_events
-# Analogy: getting all ingredients from the fridge
 def read_crypto_from_postgres(spark: SparkSession):
-    # JDBC address of PostgreSQL database
-    url = "jdbc:postgresql://localhost:5432/data_platform"
-
-    # Credentials — same as config.py and docker-compose.yml
+    settings = get_settings()
     properties = {
         "user": settings.POSTGRES_USER,
         "password": settings.POSTGRES_PASSWORD,
         "driver": "org.postgresql.Driver",
-        "options": "-c TimeZone=UTC"
+        "options": "-c TimeZone=UTC",
     }
-
-    # Read entire crypto_events table into Spark DataFrame
     df = spark.read.jdbc(
-        url=url,
+        url=settings.JDBC_POSTGRES_URL,
         table="crypto_events",
-        properties=properties
+        properties=properties,
     )
-
-    logger.info(f"Loaded {df.count()} rows from crypto_events")
-    df.show(5)
+    logger.info("Loaded %d rows from crypto_events", df.count())
     return df
 
 
-
-# Transformations - Filter
-#  Filter High Value Coins
-# SQL equivalent: SELECT * FROM crypto_events WHERE price_usd > 1.0
-# Removes Dogecoin ($0.08) — keeps Bitcoin, Ethereum, Solana, Ripple
-# filter() is a TRANSFORMATION — lazy, does not run yet
-# .count() is an ACTION — triggers Spark to execute
 def filter_high_value_coins(df):
-    filtered = df.filter(df.price_usd > 1.0)
-    logger.info(f"High value coins: {filtered.count()}")
-    filtered.show()
-    return filtered
+    return df.filter(df.price_usd > 1.0)
 
 
-
-# Aggregate
-# SQL equivalent: SELECT coin_id, AVG(price_usd), MAX(price_usd), MIN(price_usd), COUNT(price_usd) FROM crypto_events GROUP BY coin_id
 def average_price_per_coin(df):
-    avg_df = df.groupBy("coin_id").agg(
+    return df.groupBy("coin_id").agg(
         F.avg("price_usd").alias("avg_price"),
         F.max("price_usd").alias("max_price"),
         F.min("price_usd").alias("min_price"),
-        F.count("price_usd").alias("total_records")
+        F.stddev_samp("price_usd").alias("volatility_std"),
+        F.count("price_usd").alias("total_records"),
     )
-    logger.info("Average price per coin calculated")
-    avg_df.orderBy("avg_price", ascending=False).show()
-    return avg_df
 
 
-# Categorize
 def add_price_category(df):
-    categorized = df.withColumn(
+    return df.withColumn(
         "price_category",
         F.when(df.price_usd > 1000, "HIGH")
-         .when(df.price_usd > 1, "MID")
-         .otherwise("LOW")
+        .when(df.price_usd > 1, "MID")
+        .otherwise("LOW"),
     )
-    logger.info("Price category column added")
-    categorized.select(
-        "coin_id", "price_usd", "price_category"
-    ).show()
-    return categorized
 
 
-# Save
-# Write Results to PostgreSQL
-# Saves aggregated results permanently to crypto_aggregations table
-# mode=overwrite — replaces old aggregation with fresh one every run because it's LATEST aggregation
-# Why overwrite not append? Dashboard only needs LATEST aggregation
-# Analogy: updating a scoreboard — replace old scores, not stack them
-def write_aggregations_to_postgres(avg_df):
-    url = "jdbc:postgresql://localhost:5432/data_platform"
+def window_analysis(df):
+    window_by_price = Window.partitionBy("coin_id").orderBy(F.desc("price_usd"))
+    window_by_time = Window.partitionBy("coin_id").orderBy("fetched_at")
+
+    return (
+        df.withColumn("price_rank", F.rank().over(window_by_price))
+        .withColumn("prev_price", F.lag("price_usd", 1).over(window_by_time))
+        .withColumn("row_num", F.row_number().over(window_by_time))
+        .withColumn("price_change", F.round(F.col("price_usd") - F.col("prev_price"), 8))
+    )
+
+
+def write_aggregations_to_postgres(avg_df) -> None:
+    settings = get_settings()
     properties = {
         "user": settings.POSTGRES_USER,
         "password": settings.POSTGRES_PASSWORD,
-        "driver": "org.postgresql.Driver"
+        "driver": "org.postgresql.Driver",
     }
     avg_df.write.jdbc(
-        url=url,
+        url=settings.JDBC_POSTGRES_URL,
         table="crypto_aggregations",
         mode="overwrite",
-        properties=properties
+        properties=properties,
     )
     logger.info("Aggregations written to crypto_aggregations table")
 
 
-
-def window_analysis(df):
-    
-    window_by_price = Window.partitionBy("coin_id") \
-                            .orderBy(F.desc("price_usd"))
-    
-    df = df.withColumn("price_rank", F.rank().over(window_by_price))
-    
-    window_by_time = Window.partitionBy("coin_id") \
-                           .orderBy("fetched_at")
-    
-    df = df.withColumn("prev_price", F.lag("price_usd", 1).over(window_by_time))
-    
-    df = df.withColumn("row_num", F.row_number().over(window_by_time))
-
-    df = df.withColumn("price_change",
-                       F.round(df["price_usd"] - df["prev_price"], 8))
-    
-    return df
-
-
-
-
-# MAIN: Run all transformations in order 
 if __name__ == "__main__":
-
-    # Step 1 — Start Spark engine
     spark = create_spark_session()
-
-    # Step 2 — Pull all rows from PostgreSQL into DataFrame
-    df = read_crypto_from_postgres(spark)
-
-    # Step 3 — Filter: keep only coins with price > $1
-    filter_high_value_coins(df)
-
-    # Step 4 — Aggregate: avg, max, min, count per coin
-    avg_df = average_price_per_coin(df)
-
-    # Step 5 — Categorize: label each coin HIGH / MID / LOW
-    add_price_category(df)
-
-    # Step 6 — Write aggregation results back to PostgreSQL
-    write_aggregations_to_postgres(avg_df)
-
-    print("\n--- Window Analysis ---")
-    window_df = window_analysis(df)
-    window_df.select("coin_id", "price_usd", "prev_price", 
-                     "price_change", "row_num").show(10)
-
-    # Step 7 — Shut down Spark cleanly
-    spark.stop()
-
-
-
-
-# CoinGecko → producer.py → Kafka topic (crypto-events)
-#                               │
-#                 ┌─────────────┴─────────────┐
-#                 ↓                           ↓
-#           consumer.py              spark_stream_pg.py
-#                 ↓                           ↓
-#         crypto_events table        streaming_results table
-#                 ↓
-#         transformations.py (reads crypto_events)
-#                 ↓
-#         crypto_aggregations table
-
+    try:
+        df = read_crypto_from_postgres(spark)
+        avg_df = average_price_per_coin(df)
+        write_aggregations_to_postgres(avg_df)
+        window_df = window_analysis(df)
+        window_df.select("coin_id", "price_usd", "prev_price", "price_change", "row_num").show(10)
+    finally:
+        spark.stop()

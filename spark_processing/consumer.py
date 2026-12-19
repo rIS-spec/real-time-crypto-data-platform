@@ -1,78 +1,106 @@
-import sys
+"""PySpark Structured Streaming consumer aligned with the Kafka producer contract.
+
+Reads JSON events from settings.KAFKA_TOPIC_CRYPTO (default: 'crypto-events')
+using environment-based PostgreSQL credentials (zero hardcoded secrets) and
+writes validated records into the crypto_events table.
+"""
+
 import os
 from pyspark.sql import SparkSession
-from pyspark.sql.functions import from_json, col, to_timestamp, expr
-from pyspark.sql.types import StructType, StructField, StringType, DoubleType, TimestampType
+from pyspark.sql.functions import col, current_timestamp, from_json, to_timestamp
+from pyspark.sql.types import DoubleType, StringType, StructField, StructType
 
-# PostgreSQL connection details from environment variables
-POSTGRES_HOST = os.environ.get('POSTGRES_HOST', 'postgres')
-POSTGRES_PORT = os.environ.get('POSTGRES_PORT', '5432')
-POSTGRES_USER = os.environ.get('POSTGRES_USER', 'arish')
-POSTGRES_PASSWORD = os.environ.get('POSTGRES_PASSWORD', 'Arish200502')
-POSTGRES_DB = os.environ.get('POSTGRES_DB', 'data_platform')
 
-# Kafka bootstrap servers
-KAFKA_BOOTSTRAP_SERVERS = os.environ.get('KAFKA_BOOTSTRAP_SERVERS', 'kafka:29092')
+def require_env(name: str) -> str:
+    value = os.environ.get(name)
+    if not value:
+        raise EnvironmentError(f"Missing required environment variable: {name}")
+    return value
 
-# Create Spark session
-spark = SparkSession.builder \
-    .appName("CryptoSparkConsumer") \
-    .config("spark.sql.adaptive.enabled", "true") \
-    .getOrCreate()
 
-# Define the schema for crypto data
-schema = StructType([
-    StructField("id", StringType(), True),
-    StructField("symbol", StringType(), True),
-    StructField("name", StringType(), True),
-    StructField("current_price", DoubleType(), True),
-    StructField("market_cap", DoubleType(), True),
-    StructField("total_volume", DoubleType(), True),
-    StructField("high_24h", DoubleType(), True),
-    StructField("low_24h", DoubleType(), True),
-    StructField("price_change_24h", DoubleType(), True),
-    StructField("price_change_percentage_24h", DoubleType(), True),
-    StructField("last_updated", StringType(), True)
-])
+def get_postgres_jdbc_url() -> str:
+    host = os.environ.get("POSTGRES_HOST", "postgres")
+    port = os.environ.get("POSTGRES_PORT", "5432")
+    db = os.environ.get("POSTGRES_DB", "data_platform")
+    sslmode = os.environ.get("POSTGRES_SSLMODE", "disable")
+    return f"jdbc:postgresql://{host}:{port}/{db}?sslmode={sslmode}"
 
-# Read from Kafka
-df = spark.readStream \
-    .format("kafka") \
-    .option("kafka.bootstrap.servers", KAFKA_BOOTSTRAP_SERVERS) \
-    .option("subscribe", "crypto_prices") \
-    .option("startingOffsets", "earliest") \
-    .load() \
-    .select(from_json(col("value").cast("string"), schema).alias("data")) \
-    .select("data.*") \
-    .withColumn("last_updated", to_timestamp(col("last_updated")))
 
-# Write to console (for debugging) and to PostgreSQL
-def write_to_postgres(batch_df, batch_id):
-    if batch_df.count() > 0:
-        batch_df.write \
-            .mode("append") \
-            .format("jdbc") \
-            .option("driver", "org.postgresql.Driver") \
-            .option("url", f"jdbc:postgresql://{POSTGRES_HOST}:{POSTGRES_PORT}/{POSTGRES_DB}") \
-            .option("user", POSTGRES_USER) \
-            .option("password", POSTGRES_PASSWORD) \
-            .option("dbtable", "crypto_prices") \
+def get_crypto_event_schema() -> StructType:
+    """Matches api_service.schemas.CryptoPrice JSON emitted by kafka_service/producer.py."""
+    return StructType([
+        StructField("event_id", StringType(), True),
+        StructField("coin_id", StringType(), False),
+        StructField("coin_name", StringType(), True),
+        StructField("symbol", StringType(), True),
+        StructField("price_usd", DoubleType(), False),
+        StructField("price_change_24h", DoubleType(), True),
+        StructField("price_change_pct_24h", DoubleType(), True),
+        StructField("market_cap", DoubleType(), True),
+        StructField("volume_24h", DoubleType(), True),
+        StructField("high_24h", DoubleType(), True),
+        StructField("low_24h", DoubleType(), True),
+        StructField("fetched_at", StringType(), True),
+        StructField("source", StringType(), True),
+    ])
+
+
+def main() -> None:
+    postgres_user = require_env("POSTGRES_USER")
+    postgres_password = require_env("POSTGRES_PASSWORD")
+    kafka_bootstrap = os.environ.get("KAFKA_BOOTSTRAP_SERVERS", "kafka:29092")
+    kafka_topic = os.environ.get("KAFKA_TOPIC_CRYPTO", "crypto-events")
+    jdbc_url = get_postgres_jdbc_url()
+
+    spark = (
+        SparkSession.builder
+        .appName("CryptoSparkConsumer")
+        .config("spark.sql.adaptive.enabled", "true")
+        .getOrCreate()
+    )
+
+    schema = get_crypto_event_schema()
+
+    df = (
+        spark.readStream
+        .format("kafka")
+        .option("kafka.bootstrap.servers", kafka_bootstrap)
+        .option("subscribe", kafka_topic)
+        .option("startingOffsets", "earliest")
+        .load()
+        .select(from_json(col("value").cast("string"), schema).alias("data"))
+        .select("data.*")
+        .filter(col("coin_id").isNotNull() & (col("price_usd") > 0))
+        .withColumn("fetched_at", to_timestamp(col("fetched_at")))
+        .withColumn("processed_at", current_timestamp())
+    )
+
+    def write_to_postgres(batch_df, batch_id: int) -> None:
+        if batch_df.isEmpty():
+            return
+        (
+            batch_df.write
+            .mode("append")
+            .format("jdbc")
+            .option("driver", "org.postgresql.Driver")
+            .option("url", jdbc_url)
+            .option("user", postgres_user)
+            .option("password", postgres_password)
+            .option("dbtable", "crypto_events")
             .save()
+        )
 
-# Write to console for debugging
-console_query = df.writeStream \
-    .outputMode("append") \
-    .format("console") \
-    .option("truncate", "false") \
-    .start()
+    query = (
+        df.writeStream
+        .foreachBatch(write_to_postgres)
+        .option("checkpointLocation", os.environ.get("SPARK_CHECKPOINT_DIR", "/tmp/spark_checkpoints/crypto"))
+        .outputMode("append")
+        .start()
+    )
 
-# Write to PostgreSQL
-postgres_query = df.writeStream \
-    .foreachBatch(write_to_postgres) \
-    .outputMode("append") \
-    .start()
+    print(f"Spark Consumer started. Subscribed to topic '{kafka_topic}'...")
+    query.awaitTermination()
 
-print("Spark Consumer started. Listening for Kafka messages...")
 
-# Wait for termination
-postgres_query.awaitTermination()
+if __name__ == "__main__":
+    main()

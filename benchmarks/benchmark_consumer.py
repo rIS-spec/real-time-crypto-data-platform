@@ -80,7 +80,7 @@ def main():
                 elapsed = time.perf_counter() - start
 
                 print("\n========== BENCHMARK ==========")
-                print(f"Kafka offsets     : 25 - 29")
+                print("Kafka offsets     : 25 - 29")
                 print(f"Messages processed: {count}")
                 print(f"Processing time   : {elapsed:.3f} sec")
                 print(

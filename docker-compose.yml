@@ -1,32 +1,15 @@
-# docker-compose.yml
-# This file defines ALL the services your project needs.
-# Run everything with: docker-compose up -d
-# Stop everything with: docker-compose down
+# docker-compose.yml (located at repository root)
+# Copy .env.example to .env first, then run: docker compose up -d
 
-# NETWORKS
-# Think of this as a private Wi-Fi network just
-# for your containers. They can talk to each other
-# using service names (e.g. "postgres", "kafka")
-# instead of IP addresses.
 networks:
   data_platform_net:
-    driver: bridge   # Standard network type for local development
+    driver: bridge
 
-
-# VOLUMES
-# Containers forget everything when stopped.
-# Volumes save data to your actual hard drive.
-# Without this, your PostgreSQL data is gone on restart.
 volumes:
-  postgres_data:    # Stores PostgreSQL database files
-  airflow_logs:     # Stores Airflow task logs
+  postgres_data:
+  airflow_logs:
 
-
-# SERVICES
-# Each block below = one container (one "room" in your factory)
 services:
-
-  # 1. POSTGRESQL — Your data warehouse
   postgres:
     image: postgres:15
     container_name: postgres_db
@@ -39,23 +22,42 @@ services:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      - ./warehouse/create_tables.sql:/docker-entrypoint-initdb.d/01_create_tables.sql:ro
     networks:
       - data_platform_net
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U arish -d data_platform"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 10s
       timeout: 5s
       retries: 5
 
+  redis:
+    image: redis:7-alpine
+    container_name: redis_cache
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    networks:
+      - data_platform_net
 
-  # 2. ZOOKEEPER — Kafka's manager
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    restart: unless-stopped
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    networks:
+      - data_platform_net
+
   zookeeper:
-    image: confluentinc/cp-zookeeper:7.4.0  # Confluent's production-grade Zookeeper
+    image: confluentinc/cp-zookeeper:7.4.0
     container_name: zookeeper
     restart: unless-stopped
     environment:
-      ZOOKEEPER_CLIENT_PORT: 2181   # Port Kafka uses to talk to Zookeeper
-      ZOOKEEPER_TICK_TIME: 2000     # Heartbeat interval in milliseconds
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
     ports:
       - "2181:2181"
     networks:
@@ -66,26 +68,23 @@ services:
       timeout: 5s
       retries: 5
 
-
-  # 3. KAFKA — Your streaming conveyor belt
   kafka:
-    image: confluentinc/cp-kafka:7.4.0  # Same version family as Zookeeper
+    image: confluentinc/cp-kafka:7.4.0
     container_name: kafka_broker
     restart: unless-stopped
     depends_on:
       zookeeper:
-        condition: service_healthy   # Wait for Zookeeper to be healthy first then start Kafka 
+        condition: service_healthy
     environment:
       KAFKA_BROKER_ID: 1
-      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181   # "zookeeper" = the service name above
-      # Two listeners: one for inside Docker network, one for your laptop
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
       KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
       KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
-      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1   # 1 = fine for local dev, use 3 in prod
-      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"      # Topics created automatically when used
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
     ports:
-      - "9092:9092"   # Your Python producer/consumer connects to localhost:9092
+      - "9092:9092"
     networks:
       - data_platform_net
     healthcheck:
@@ -94,26 +93,21 @@ services:
       timeout: 10s
       retries: 5
 
-
-  # 4. KAFKA UI — Visual dashboard for Kafka
   kafka-ui:
     image: provectuslabs/kafka-ui:latest
     container_name: kafka_ui
     restart: unless-stopped
     depends_on:
       kafka:
-        condition: service_healthy   # Wait for Kafka to be healthy first then start Kafka UI 
+        condition: service_healthy
     environment:
       KAFKA_CLUSTERS_0_NAME: local-cluster
-      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092   # Internal Docker network address
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
     ports:
-      - "8090:8080"   # Access at http://localhost:8090
+      - "8090:8080"
     networks:
       - data_platform_net
 
-
-
-  # 5. APACHE AIRFLOW — Your pipeline scheduler
   airflow:
     image: apache/airflow:2.8.0
     container_name: airflow
@@ -123,35 +117,34 @@ services:
         condition: service_healthy
     environment:
       AIRFLOW__SMTP__SMTP_HOST: smtp.gmail.com
-      AIRFLOW__SMTP__SMTP_USER: arishmahammad8@gmail.com
-      AIRFLOW__SMTP__SMTP_PASSWORD: ${AIRFLOW_SMTP_PASSWORD}
+      AIRFLOW__SMTP__SMTP_USER: ${AIRFLOW_SMTP_USER:-}
+      AIRFLOW__SMTP__SMTP_PASSWORD: ${AIRFLOW_SMTP_PASSWORD:-}
       AIRFLOW__SMTP__SMTP_PORT: 587
-      AIRFLOW__SMTP__SMTP_MAIL_FROM: your_gmail@gmail.com
+      AIRFLOW__SMTP__SMTP_MAIL_FROM: ${AIRFLOW_SMTP_MAIL_FROM:-}
       AIRFLOW__CORE__EXECUTOR: LocalExecutor
       AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: ${AIRFLOW_DATABASE_URL}
-      AIRFLOW__CORE__FERNET_KEY: ''
-      AIRFLOW__CORE__LOAD_EXAMPLES: 'false'
-      AIRFLOW__CORE__PARALLELISM: '32'
-      AIRFLOW__CORE__MAX_ACTIVE_RUNS_PER_DAG: '3'
-      AIRFLOW__CORE__MAX_ACTIVE_TASKS_PER_DAG: '16'
-      AIRFLOW__WEBSERVER__EXPOSE_CONFIG: 'true'
+      AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY:-}
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__PARALLELISM: "16"
+      AIRFLOW__CORE__MAX_ACTIVE_RUNS_PER_DAG: "3"
+      AIRFLOW__CORE__MAX_ACTIVE_TASKS_PER_DAG: "8"
+      AIRFLOW__WEBSERVER__EXPOSE_CONFIG: "false"
     volumes:
       - ./airflow_dags:/opt/airflow/dags
+      - ./api_service:/opt/airflow/api_service
       - airflow_logs:/opt/airflow/logs
-      # - ./airflow_start.sh:/airflow_start.sh   # ← REMOVE THIS LINE
     ports:
       - "8080:8080"
     networks:
       - data_platform_net
     command: >
       bash -c "
-      airflow db init &&
-      airflow users create --username admin --password admin --firstname Admin --lastname User --role Admin --email admin@example.com || true &&
+      airflow db migrate &&
+      airflow users create --username $${AIRFLOW_ADMIN_USER:-admin} --password $${AIRFLOW_ADMIN_PASSWORD} --firstname Admin --lastname User --role Admin --email admin@example.com || true &&
       airflow webserver --port 8080 &
       airflow scheduler
       "
 
-    # 6. FASTAPI — Your Crypto Data Producer
   fastapi:
     build:
       context: .
@@ -160,11 +153,16 @@ services:
     restart: unless-stopped
     environment:
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      KAFKA_TOPIC_CRYPTO: ${KAFKA_TOPIC_CRYPTO:-crypto-events}
+      KAFKA_TOPIC_DLQ: ${KAFKA_TOPIC_DLQ:-crypto-events-dlq}
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-change_me_jwt_secret}
       POSTGRES_HOST: postgres
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_PORT: 5432
+      POSTGRES_SSLMODE: ${POSTGRES_SSLMODE:-disable}
     ports:
       - "8000:8000"
     depends_on:
@@ -172,8 +170,10 @@ services:
         condition: service_healthy
       postgres:
         condition: service_healthy
+      redis:
+        condition: service_started
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -182,10 +182,7 @@ services:
       - data_platform_net
     volumes:
       - ./api_service:/app/api_service
-      - ./logs:/app/logs
 
-
-  # 7. SPARK — Your PySpark Consumer
   spark:
     build:
       context: .
@@ -194,11 +191,13 @@ services:
     restart: unless-stopped
     environment:
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      KAFKA_TOPIC_CRYPTO: ${KAFKA_TOPIC_CRYPTO:-crypto-events}
       POSTGRES_HOST: postgres
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_PORT: 5432
+      POSTGRES_SSLMODE: ${POSTGRES_SSLMODE:-disable}
     depends_on:
       kafka:
         condition: service_healthy
@@ -208,10 +207,7 @@ services:
       - data_platform_net
     volumes:
       - ./spark_processing:/app/spark_processing
-      - ./data:/app/data
 
-
-  # 8. STREAMLIT — Your Dashboard
   streamlit:
     build:
       context: .
@@ -224,6 +220,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_PORT: 5432
+      POSTGRES_SSLMODE: ${POSTGRES_SSLMODE:-disable}
     ports:
       - "8501:8501"
     depends_on:
@@ -233,4 +230,3 @@ services:
       - data_platform_net
     volumes:
       - ./dashboard:/app/dashboard
-      - ./.streamlit:/app/.streamlit

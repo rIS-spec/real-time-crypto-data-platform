@@ -1,0 +1,89 @@
+{
+  "container": "spark_consumer",
+  "total_runs": 5,
+  "passed_runs": 5,
+  "all_passed": true,
+  "timestamp_utc": "2026-12-18T10:59:31.349108+00:00",
+  "iterations": [
+    {
+      "run": 1,
+      "before": {
+        "total_rows": 10381,
+        "unique_event_ids": 10381,
+        "duplicate_rows": 0
+      },
+      "after": {
+        "total_rows": 10381,
+        "unique_event_ids": 10381,
+        "duplicate_rows": 0
+      },
+      "kill_rc": 0,
+      "start_rc": 0,
+      "passed": true
+    },
+    {
+      "run": 2,
+      "before": {
+        "total_rows": 10381,
+        "unique_event_ids": 10381,
+        "duplicate_rows": 0
+      },
+      "after": {
+        "total_rows": 10381,
+        "unique_event_ids": 10381,
+        "duplicate_rows": 0
+      },
+      "kill_rc": 0,
+      "start_rc": 0,
+      "passed": true
+    },
+    {
+      "run": 3,
+      "before": {
+        "total_rows": 10381,
+        "unique_event_ids": 10381,
+        "duplicate_rows": 0
+      },
+      "after": {
+        "total_rows": 10381,
+        "unique_event_ids": 10381,
+        "duplicate_rows": 0
+      },
+      "kill_rc": 0,
+      "start_rc": 0,
+      "passed": true
+    },
+    {
+      "run": 4,
+      "before": {
+        "total_rows": 10381,
+        "unique_event_ids": 10381,
+        "duplicate_rows": 0
+      },
+      "after": {
+        "total_rows": 10381,
+        "unique_event_ids": 10381,
+        "duplicate_rows": 0
+      },
+      "kill_rc": 0,
+      "start_rc": 0,
+      "passed": true
+    },
+    {
+      "run": 5,
+      "before": {
+        "total_rows": 10381,
+        "unique_event_ids": 10381,
+        "duplicate_rows": 0
+      },
+      "after": {
+        "total_rows": 10381,
+        "unique_event_ids": 10381,
+        "duplicate_rows": 0
+      },
+      "kill_rc": 0,
+      "start_rc": 0,
+      "passed": true
+    }
+  ]
+}

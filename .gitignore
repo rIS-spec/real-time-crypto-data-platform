@@ -41,3 +41,61 @@ spark_processing/spark_sql_demo.py
 spark_processing/performance_demo.py
 .env.cloud 
 docker/.streamlit/ 
+
+
+# Local demo exports
+demo_data/
+
+# Private environment configuration
+.env
+.env.*
+!.env.example
+
+# Streamlit secrets
+.streamlit/secrets.toml
+
+# Python virtual environments
+.venv/
+.venv-render/
+env/
+
+# Testing and code quality
+.coverage
+.coverage.*
+htmlcov/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Generated data and local artifacts
+data_lake/
+spark-warehouse/
+metastore_db/
+derby.log
+*.parquet
+
+# Local credentials and configuration
+*.pem
+*.key
+*.tfvars
+*.tfvars.json
+.env.cloud
+.streamlit/secrets.toml
+
+# Local credential utility scripts
+/check_password.py
+/set_env.ps1
+/test_neon_connection.py
+# Generated machine learning artifacts
+ml_models/saved_models/*.pkl
+*.joblib
+*.onnx
+
+# Additional generated artifacts
+/main
+/consumer_log.txt
+/error_log.txt
+dbt_project/target/
+dbt_project/dbt_packages/
+dbt_project/logs/
+*.tfstate.*

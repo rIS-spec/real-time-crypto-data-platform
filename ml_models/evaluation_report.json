@@ -1,0 +1,50 @@
+{
+  "train_samples": 219,
+  "test_samples": 91,
+  "injected_anomalies": 6,
+  "rolling_zscore_baseline": {
+    "precision": 0.5455,
+    "recall": 1.0,
+    "f1": 0.7059,
+    "true_positives": 6,
+    "false_positives": 5,
+    "false_negatives": 0,
+    "predict_latency_ms": 0.355
+  },
+  "isolation_forest": {
+    "precision": 0.1071,
+    "recall": 1.0,
+    "f1": 0.1935,
+    "true_positives": 6,
+    "false_positives": 50,
+    "false_negatives": 0,
+    "predict_latency_ms": 13.153
+  },
+  "isolation_forest_stationary": {
+    "precision": 0.1463,
+    "recall": 1.0,
+    "f1": 0.2553,
+    "true_positives": 6,
+    "false_positives": 35,
+    "false_negatives": 0,
+    "predict_latency_ms": 6.163
+  },
+  "local_outlier_factor": {
+    "precision": 0.2857,
+    "recall": 1.0,
+    "f1": 0.4444,
+    "true_positives": 6,
+    "false_positives": 15,
+    "false_negatives": 0,
+    "predict_latency_ms": 5.599
+  },
+  "feature_drift_zshift": {
+    "price_change_pct": 0.0975,
+    "log_return": 0.0328,
+    "rolling_zscore": 0.0133,
+    "momentum_5": 0.1309,
+    "rsi_14": 0.3026,
+    "bb_width": 5.7221,
+    "bb_position": 0.106
+  }
+}

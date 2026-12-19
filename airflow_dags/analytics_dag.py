@@ -23,7 +23,7 @@ crypto_dataset = Dataset("postgres://data_platform/crypto_events")
 
 
 
-# step 2 — Write analytics function 
+# step 2 — Write analytics function
 def calculate_analytics():
     from airflow.providers.postgres.hooks.postgres import PostgresHook
     hook = PostgresHook(postgres_conn_id='crypto_postgres')
@@ -45,13 +45,13 @@ def calculate_analytics():
     cursor.close()
 
 
-# step 3 — Define the DAG 
+# step 3 — Define the DAG
 with DAG(
     dag_id="analytics_dag",
-    schedule=[crypto_dataset],       # Instead of cron like 0 * * * *, this DAG listens for dataset updates — runs when crypto_dataset is marked updated in Airflow. 
+    schedule=[crypto_dataset],       # Instead of cron like 0 * * * *, this DAG listens for dataset updates — runs when crypto_dataset is marked updated in Airflow.
     start_date=datetime(2026, 1, 1),
     catchup=False,
-    tags=["analytics", "crypto"],    # 
+    tags=["analytics", "crypto"],    #
 ) as dag:
 
     run_analytics = PythonOperator(

@@ -1,43 +1,47 @@
-# PURPOSE: Real-time page — auto-refreshes to show live prices
+"""Real-Time Prices page — non-blocking refresh with live PostgreSQL query."""
 
-import streamlit as st
-import psycopg2
-import pandas as pd
 import time
-import os
 
+import pandas as pd
+import streamlit as st
 
-def get_connection():
-    db = st.secrets["database"]
-
-    return psycopg2.connect(
-        host=db["host"],
-        port=db["port"],
-        dbname=db["database"],
-        user=db["user"],
-        password=db["password"],
-        sslmode="require"
-    )
+from dashboard.db import get_connection
 
 st.title("⚡ Real-Time Prices")
-st.markdown("Auto-refreshes every 30 seconds")
-refresh_rate = st.slider("Refresh rate (seconds)", 10, 60, 30)
-placeholder = st.empty()
+st.markdown("Latest records written to PostgreSQL `crypto_events`")
 
-while True:
+col_ctrl1, col_ctrl2 = st.columns([2, 1])
+with col_ctrl1:
+    auto_refresh = st.toggle("Auto-refresh", value=False)
+with col_ctrl2:
+    refresh_rate = st.slider("Interval (seconds)", 5, 60, 15)
+
+if st.button("🔄 Refresh Now"):
+    st.rerun()
+
+try:
     conn = get_connection()
-    query = """
-        SELECT coin_name, symbol, price_usd,
-               price_change_pct_24h, fetched_at
-        FROM crypto_events
-        ORDER BY fetched_at DESC
-        LIMIT 10
-    """
-    df = pd.read_sql(query, conn)
-    conn.close()
-    with placeholder.container():
-        st.dataframe(df, use_container_width=True)
-        st.caption(f"Last updated: {pd.Timestamp.now().strftime('%H:%M:%S')}")
-        for i in range(refresh_rate, 0, -1):
-            st.caption(f"Next refresh in: {i} seconds")
-            time.sleep(1)
+    try:
+        query = """
+            SELECT coin_name, symbol, price_usd,
+                   price_change_pct_24h, fetched_at, processed_at, source
+            FROM crypto_events
+            ORDER BY fetched_at DESC
+            LIMIT 25
+        """
+        df = pd.read_sql(query, conn)
+    finally:
+        conn.close()
+except Exception as exc:
+    st.error(f"Could not query live prices: {exc}")
+    st.stop()
+
+if df.empty:
+    st.info("No events found in `crypto_events` yet.")
+else:
+    st.dataframe(df, use_container_width=True)
+    st.caption(f"Last loaded: {pd.Timestamp.now(tz='UTC').strftime('%Y-%m-%d %H:%M:%S UTC')} · Rows shown: {len(df)}")
+
+if auto_refresh:
+    time.sleep(refresh_rate)
+    st.rerun()

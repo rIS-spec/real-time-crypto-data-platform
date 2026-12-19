@@ -50,7 +50,7 @@ def fetch_crypto() -> List[CryptoPrice]:
                     coin_name=coin["name"],
                     symbol=coin["symbol"].upper(),
                     price_usd=coin["current_price"],
-                    price_change_24h=coin.get("price_change_24h"),   # optional field can be None coin["price_change_24h"] means 
+                    price_change_24h=coin.get("price_change_24h"),   # optional field can be None coin["price_change_24h"] means
                     price_change_pct_24h=coin.get("price_change_percentage_24h"),
                     market_cap=coin.get("market_cap"),
                     volume_24h=coin.get("total_volume"),

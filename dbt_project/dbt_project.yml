@@ -1,0 +1,15 @@
+name: "crypto_market_analytics"
+version: "1.0.0"
+config-version: 2
+
+profile: "crypto_market_analytics"
+
+model-paths: ["models"]
+test-paths: ["tests"]
+
+models:
+  crypto_market_analytics:
+    staging:
+      +materialized: view
+    marts:
+      +materialized: table
