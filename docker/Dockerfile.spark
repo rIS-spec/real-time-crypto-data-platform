@@ -1,14 +1,10 @@
-FROM apache/spark-py:latest
+FROM apache/spark-py:v3.4.0
 
 USER root
-
 WORKDIR /app
 
-COPY requirements.txt .
-
-RUN pip install --no-cache-dir --timeout 1000 -r requirements.txt
-
+RUN python3 -m pip install --no-cache-dir psycopg2-binary==2.9.10
+ENV PYSPARK_PYTHON=python3 TZ=UTC
 COPY spark_processing/ ./spark_processing/
 
-CMD ["/opt/spark/bin/spark-submit", "--packages", "org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.0,org.postgresql:postgresql:42.7.3", "spark_processing/consumer.py"]
-
+CMD ["/opt/spark/bin/spark-submit", "--packages", "org.apache.spark:spark-sql-kafka-0-10_2.12:3.4.0", "spark_processing/consumer.py"]

@@ -8,6 +8,7 @@ networks:
 volumes:
   postgres_data:
   airflow_logs:
+  spark_checkpoints:
 
 services:
   postgres:
@@ -184,6 +185,33 @@ services:
     volumes:
       - ./api_service:/app/api_service
 
+  kafka-init:
+    image: confluentinc/cp-kafka:7.4.0
+    restart: "no"
+    depends_on:
+      kafka:
+        condition: service_healthy
+    networks: [data_platform_net]
+    environment:
+      EVENT_TOPIC: ${KAFKA_TOPIC_CRYPTO:-crypto-events}
+      DLQ_TOPIC: ${KAFKA_TOPIC_DLQ:-crypto-events-dlq}
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - |
+        set -o pipefail
+        for topic in "$$EVENT_TOPIC" "$$DLQ_TOPIC"; do
+          kafka-topics --bootstrap-server kafka:29092 --create --if-not-exists --topic "$$topic" --partitions 1 --replication-factor 1
+          for attempt in {1..15}; do
+            info=$$(kafka-topics --bootstrap-server kafka:29092 --describe --topic "$$topic" || true)
+            if echo "$$info" | grep -Eq 'Leader:[[:space:]]+[0-9]+' && ! echo "$$info" | grep -Eq 'Leader:[[:space:]]+(-1|none)'; then
+              echo "$$info"
+              break
+            fi
+            if [ "$$attempt" = 15 ]; then echo "No leader for $$topic" >&2; exit 1; fi
+            sleep 2
+          done
+        done
+
   spark:
     build:
       context: .
@@ -200,6 +228,8 @@ services:
       POSTGRES_PORT: 5432
       POSTGRES_SSLMODE: ${POSTGRES_SSLMODE:-disable}
     depends_on:
+      kafka-init:
+        condition: service_completed_successfully
       kafka:
         condition: service_healthy
       postgres:
@@ -208,6 +238,7 @@ services:
       - data_platform_net
     volumes:
       - ./spark_processing:/app/spark_processing
+      - spark_checkpoints:/tmp/spark_checkpoints
 
   streamlit:
     build:
