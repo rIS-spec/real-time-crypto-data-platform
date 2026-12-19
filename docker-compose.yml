@@ -116,6 +116,8 @@ services:
       postgres:
         condition: service_healthy
     environment:
+      AIRFLOW_ADMIN_USER: "${AIRFLOW_ADMIN_USER:-admin}"
+      AIRFLOW_ADMIN_PASSWORD: "${AIRFLOW_ADMIN_PASSWORD:-}"
       AIRFLOW__SMTP__SMTP_HOST: smtp.gmail.com
       AIRFLOW__SMTP__SMTP_USER: ${AIRFLOW_SMTP_USER:-}
       AIRFLOW__SMTP__SMTP_PASSWORD: ${AIRFLOW_SMTP_PASSWORD:-}
@@ -130,6 +132,7 @@ services:
       AIRFLOW__CORE__MAX_ACTIVE_TASKS_PER_DAG: "8"
       AIRFLOW__WEBSERVER__EXPOSE_CONFIG: "false"
     volumes:
+      - ./docker/airflow_start.sh:/opt/airflow/start-platform.sh:ro
       - ./airflow_dags:/opt/airflow/dags
       - ./api_service:/opt/airflow/api_service
       - airflow_logs:/opt/airflow/logs
@@ -137,13 +140,7 @@ services:
       - "8080:8080"
     networks:
       - data_platform_net
-    command: >
-      bash -c "
-      airflow db migrate &&
-      airflow users create --username $${AIRFLOW_ADMIN_USER:-admin} --password $${AIRFLOW_ADMIN_PASSWORD} --firstname Admin --lastname User --role Admin --email admin@example.com || true &&
-      airflow webserver --port 8080 &
-      airflow scheduler
-      "
+    command: ["bash", "/opt/airflow/start-platform.sh"]
 
   fastapi:
     build:
