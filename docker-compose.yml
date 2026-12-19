@@ -109,7 +109,9 @@ services:
       - data_platform_net
 
   airflow:
-    image: apache/airflow:2.8.0
+    build:
+      context: ./docker
+      dockerfile: Dockerfile.airflow
     container_name: airflow
     restart: unless-stopped
     depends_on:
@@ -125,6 +127,8 @@ services:
       AIRFLOW__SMTP__SMTP_MAIL_FROM: ${AIRFLOW_SMTP_MAIL_FROM:-}
       AIRFLOW__CORE__EXECUTOR: LocalExecutor
       AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: ${AIRFLOW_DATABASE_URL}
+      AIRFLOW_CONN_CRYPTO_POSTGRES: ${CRYPTO_POSTGRES_URL}
+      AIRFLOW_CONN_COINGECKO_API: '{"conn_type":"http","host":"https://api.coingecko.com/api/v3"}'
       AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY:-}
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
       AIRFLOW__CORE__PARALLELISM: "16"

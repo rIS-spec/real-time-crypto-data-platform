@@ -1,0 +1,8 @@
+FROM apache/airflow:2.8.0-python3.11
+
+USER airflow
+RUN python -m pip install --no-cache-dir \
+    "apache-airflow==2.8.0" \
+    "pydantic==2.5.2" \
+    "pydantic-settings==2.1.0" \
+    && python -c "import airflow, pydantic_settings; from pydantic import computed_field"
